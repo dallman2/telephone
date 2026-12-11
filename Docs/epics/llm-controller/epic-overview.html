@@ -15,13 +15,15 @@
   <div class="meta">
     <span>Plan: <a href="../../references/revised-plan.html">revised plan</a> (supersedes the <a href="../../references/original-plan.html">original blueprint</a>)</span>
     <span><a href="risk-registry.html">Risk registry</a></span>
+    <span>Joint decisions with Hyperspace: <a href="../../references/hyperspace-plan-103.html">Hyperspace plan 103</a></span>
   </div>
 </header>
 
 <section id="vision">
   <h2>Epic Vision</h2>
   <p>A small dense language model, loaded only while the feature is on, turns English commands into
-  validated changes to the node-based visualizer, through its HTTP API, in about 3 s. It is a guest on
+  validated changes to Hyperspace, the node-based visualizer, through the remote-control surface
+  Hyperspace is building (its plans 91 and 103), in about 3 s. It is a guest on
   a busy Mac: it uses as little memory, memory-bus traffic and CPU/GPU time as possible, because the
   visualizer, DJ and audio software and everyday apps keep running alongside it.</p>
   <p>When goals conflict, the higher one wins:</p>
@@ -34,6 +36,10 @@
     goal 2. Loads and unloads cleanly on a toggle. Parameters are not scaled up unless needed.</li>
     <li><strong>About 3 s or less to action.</strong> Faster is welcome but not worth extra resources.</li>
   </ol>
+  <p><strong>Role.</strong> The controller is a collaboration assistant, not a performer. It helps the
+  user describe and build a patch in plain language, so that the patch can then be performed with hands,
+  MIDI instruments or any other control source. It never acts as a performer in Hyperspace's
+  parameter model.</p>
   <p><strong>Hardware.</strong> The M3 Max MacBook Pro (64 GB) is the required target: a design that
   fails there fails. With the visualizer, Rekordbox or FL Studio, Chrome and VS Code running, the
   controller has roughly 10 GB of free memory at most. Running on the RX 6900 XT (16 GB) is a
@@ -49,7 +55,7 @@
       <thead><tr><th>ID</th><th>Feature</th></tr></thead>
       <tbody>
         <tr><td>P0</td><td>Derisking experiments 1–6 from the revised plan, cheapest and most decisive first</td></tr>
-        <tr><td>P1</td><td>Controller bridge: scene graph, grammar-constrained decoding, value scaling, version stamps, undo, command queue, status display, on/off toggle</td></tr>
+        <tr><td>P1</td><td>Controller bridge: grammar-constrained decoding over the whole Hyperspace control surface, safety modes, the target deck, command queue, status display, cancel, on/off toggle. Validity, value curves, undo and conflict checks are Hyperspace's.</td></tr>
         <tr><td>P2</td><td>Fine-tuned dense model: the smallest size that passes the hand-written golden suite</td></tr>
         <tr><td>P3</td><td>Data factory: ontology-driven synthetic traces plus the real-phrasing loop</td></tr>
         <tr><td>P4</td><td>Integration with the real visualizer and shipping on the Mac</td></tr>
@@ -63,11 +69,11 @@
       <thead><tr><th>ID</th><th>Feature</th><th>Rationale</th></tr></thead>
       <tbody>
         <tr><td>D0</td><td>Smaller Macs</td><td>Not a goal</td></tr>
-        <tr><td>D1</td><td>Per-frame control by the model</td><td>Bridge-side ramps handle motion</td></tr>
+        <tr><td>D1</td><td>Per-frame control by the model</td><td>Ramps handle motion (engine-side glides proposed in plan 103; details deferred)</td></tr>
         <tr><td>D2</td><td>Long session memory in the model's context</td><td>The bridge's scene graph holds state</td></tr>
         <tr><td>D3</td><td>Ouro (looped model)</td><td>Tested only if dense models miss the language bar within the memory ceiling (experiment 6)</td></tr>
         <tr><td>D4</td><td>Cooperative GPU frame-slack scheduling</td><td>Last resort, only if the Neural Engine and capped CPU both fail</td></tr>
-        <tr><td>D5</td><td>Voice input</td><td>Optional; budgeted separately (open question)</td></tr>
+        <tr><td>D5</td><td>Voice input</td><td>Out of scope for now (decided 2026-12-10)</td></tr>
       </tbody>
     </table>
   </section>
@@ -91,17 +97,41 @@
       <tr><td>Phase 4</td><td>—</td><td>Integrate and ship</td><td data-status="planned">Planned</td><td>Phase 3</td></tr>
     </tbody>
   </table>
+  <p><strong>Sequencing with Hyperspace.</strong> Everything after Phase 0 runs after Hyperspace has
+  built its remote-control surface; Telephone does no speculative integration work that Hyperspace would
+  have to meet halfway. All six Phase 0 experiments can run before then: experiment 1 against a mock of
+  the planned surface, built from plan 103's generated dump.</p>
   <p>If Gate A fails on coexistence, the RX 6900 XT over LAN is tried before any GPU scheduling work on
   the Mac.</p>
 </section>
 
 <section id="architecture">
   <h2>Architecture</h2>
-  <p>The model interprets English; the bridge enforces validity and owns state; the status display
-  keeps the user informed; the visualizer keeps the GPU. Inference runs on the Neural Engine or a few
+  <p>The model interprets English; Hyperspace owns validity, value curves, undo and conflicts, and
+  refuses bad commands in words; the bridge owns the queue, the target deck, the safety modes and the
+  status display; the visualizer keeps the GPU. Inference runs on the Neural Engine or a few
   capped CPU cores behind one backend interface (load, prefill, next-token logits, unload). The model
   writes a plain-text command language, constrained by a grammar built from the live scene graph.
   Details are in the <a href="../../references/revised-plan.html">revised plan</a>.</p>
+</section>
+
+<section id="decisions">
+  <h2>Decisions</h2>
+  <p>Made with the user on 2026-12-10. Where these differ from the revised plan, these win.</p>
+  <table>
+    <thead><tr><th>Topic</th><th>Decision</th></tr></thead>
+    <tbody>
+      <tr><td>Plan 103's Telephone-side proposals</td><td>All adopted: values as <code>NN%</code> along Hyperspace's taper or in the param's own unit, enums by name, toggles on/off (D4); the grammar emits Hyperspace param ids (D5); Hyperspace owns validity, undo, conflicts and refusal words (D3, D8); ramps map onto engine-side glides (D7); graph edits name a cable, <code>src to dst.port</code> (D15); the revised verb set (§5.1).</td></tr>
+      <tr><td>Control surface the grammar covers</td><td>The whole Hyperspace control surface, including crossfade, dim and tempo. Safety lives in the bridge: layered modes that decide what a command may do in a given mode. This differs from plan 103's D10, which proposed an engine-enforced allowlist.</td></tr>
+      <tr><td>Decks</td><td>The bridge holds a stateful target deck. Commands such as "switch me over to the off-air deck" change it; later commands ("load patch XYZ into this deck") act on it.</td></tr>
+      <tr><td>Params a performer drives</td><td>A command on a param that hands, an LFO or any other performance source drives changes its base value, by rule. The controller never becomes the param's performer.</td></tr>
+      <tr><td>Rekordbox's clock</td><td>Rekordbox does not follow over Ableton Link. Its clock will be monitored through Rekordbox's accessibility features.</td></tr>
+      <tr><td>Memory ceiling</td><td>About 2.5 GB resident while on is acceptable, zero while off. It can be raised if needed.</td></tr>
+      <tr><td>Frame rate</td><td>Hyperspace targets 60 fps; what it reaches depends on the patch.</td></tr>
+      <tr><td>Deferred</td><td>Ramp details (units, tempo sync), how the selected node reaches the bridge, and the base model's licence (until a model is chosen).</td></tr>
+      <tr><td>Frontier models for experiment 1</td><td>DeepSeek V4.1 Flash (<code>deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1017</code>) and the newest GLM 5.x Flash (<code>deepinfra/zai-org/GLM-5.3-Flash</code> as of 2026-12-10), run through headless OpenCode by repeatable scripts that record the results.</td></tr>
+    </tbody>
+  </table>
 </section>
 
 <section id="conventions">

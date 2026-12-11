@@ -27,10 +27,13 @@
       <tr><td>Memory-bus contention drops frames</td><td>Unknown (experiments 2, 3)</td><td>Visible stutter</td><td>Paced decoding; smallest passing model</td></tr>
       <tr><td>Neural Engine conversion fails or silently falls back</td><td>Unknown (experiment 3)</td><td>Best backend lost</td><td>Capped CPU; RX 6900 XT</td></tr>
       <tr><td>Small dense model too weak on artistic phrasing</td><td>Unknown (experiments 4–6)</td><td>Wrong parameters chosen</td><td>Real-phrasing loop, intent line, ask, next size up, then Ouro</td></tr>
-      <tr><td>Scene changes between read and write</td><td>Unknown (bridge tests, Phase 1)</td><td>Manual edits or ramps clobbered</td><td>Version stamps and re-observation</td></tr>
+      <tr><td>Scene changes between read and write</td><td>Unknown (bridge tests, Phase 1)</td><td>Manual edits or ramps clobbered</td><td>Proposed in Hyperspace <a href="../../references/hyperspace-plan-103.html">plan 103</a>: graph epoch on every snapshot, compare-and-set on each write</td></tr>
       <tr><td>Resident memory above estimate</td><td>Unknown (experiment 3)</td><td>Pressure on other apps</td><td>Explicit cache limits; measure real resident size</td></tr>
       <tr><td>Exported model behaves differently from the trained one</td><td>Unknown (Phase 3)</td><td>Silent quality loss</td><td>Golden suite on every export</td></tr>
       <tr><td>Synthetic data does not match real phrasing</td><td>Unknown (golden suite)</td><td>Good test scores, poor live use</td><td>Hand-written golden suite; logging loop</td></tr>
+      <tr><td>A language command moves a frame-cost knob (taps, iterations, copy counts, delay depth) and drops frames</td><td>Unknown</td><td>Visible stutter from a valid command</td><td>The bridge\'s safety modes cap or refuse them; Hyperspace\'s proposed <code>cost</code> flag (<a href="../../references/hyperspace-plan-103.html">plan 103</a>: a <code>cost</code> flag, refused or capped for a language client (D13)) marks which ones</td></tr>
+      <tr><td>Commands land on params a performer (hands, pad, analyzer, LFO) already owns, so the change seems not to take</td><td>High: 5 of the named params in kinetic-tunnel are owned</td><td>Confusing results; performer fights the controller</td><td>Decided: a command changes the base value by rule, and the reply names the performer. The controller never becomes a performer</td></tr>
+      <tr><td>Telephone's revised plan duplicates rules the engine already owns (curves, validity, undo, ramps)</td><td>Certain if unchanged</td><td>Bridge drifts from Hyperspace; wasted build</td><td>Decided: adopt <a href="../../references/hyperspace-plan-103.html">plan 103</a>'s split: the engine owns curves, validity and glides; the bridge owns the queue, status and cancel</td></tr>
     </tbody>
   </table>
 </section>
@@ -42,13 +45,15 @@
       <tr><th>Question</th><th>Decision Point</th><th>Likely Answer</th></tr>
     </thead>
     <tbody>
-      <tr><td>Is about 2.5 GB resident while on an acceptable memory ceiling?</td><td>Before experiment 3</td><td>Proposed: 2.5 GB, zero while off</td></tr>
-      <tr><td>What frame rate does the visualizer target, and what is its GPU time per frame with the full app mix?</td><td>Experiment 2</td><td>—</td></tr>
-      <tr><td>Ramp duration units: seconds, beats or bars? Can ramps sync to the DJ software's tempo?</td><td>Phase 1</td><td>—</td></tr>
-      <tr><td>How does the visualizer's UI expose the selected node to the bridge?</td><td>Phase 1</td><td>—</td></tr>
-      <tr><td>Is voice input wanted, and which speech-to-text model? Would it share the Neural Engine?</td><td>Before experiment 3</td><td>—</td></tr>
-      <tr><td>Colour parameters: per channel, or one colour parameter with sub-values?</td><td>Before experiment 1</td><td>—</td></tr>
-      <tr><td>Does the chosen base model's licence allow this use?</td><td>Gate B</td><td>—</td></tr>
+      <tr><td>Is about 2.5 GB resident while on an acceptable memory ceiling?</td><td>Before experiment 3</td><td>Decided: 2.5 GB while on, zero while off; can be raised if needed</td></tr>
+      <tr><td>What frame rate does the visualizer target, and what is its GPU time per frame with the full app mix?</td><td>Experiment 2</td><td>Decided: 60 fps target, patch-dependent. GPU time is measured in experiment 2. Hyperspace has no whole-frame GPU time or dropped-frame count yet; <a href="../../references/hyperspace-plan-103.html">plan 103</a> proposes a small logging change first</td></tr>
+      <tr><td>Ramp duration units: seconds, beats or bars? Can ramps sync to the DJ software's tempo?</td><td>Phase 1</td><td>Deferred. Engine-side glides are proposed in plan 103. Rekordbox does not follow over Ableton Link; its clock will be read through its accessibility features</td></tr>
+      <tr><td>How does the visualizer's UI expose the selected node to the bridge?</td><td>Phase 1</td><td>Deferred</td></tr>
+      <tr><td>Is voice input wanted, and which speech-to-text model? Would it share the Neural Engine?</td><td>Before experiment 3</td><td>Decided: out of scope for now</td></tr>
+      <tr><td>Colour parameters: per channel, or one colour parameter with sub-values?</td><td>Before experiment 1</td><td>Answered by Hyperspace: HSV per param; a palette's ramp colours <code>a1</code>–<code>a4</code> each have hue, sat and val (<a href="../../references/hyperspace-plan-103.html">plan 103</a> §4.2)</td></tr>
+      <tr><td>Does the chosen base model's licence allow this use?</td><td>Gate B</td><td>Deferred until a model is chosen</td></tr>
+      <tr><td>Which of <a href="../../references/hyperspace-plan-103.html">plan 103</a>'s Telephone-side proposals to adopt: value units (D4), ids as tokens (D5), engine glides (D7), cables (D15), the revised verb set</td><td>Before experiment 1</td><td>Decided: all adopted (epic overview, Decisions)</td></tr>
+      <tr><td>May Telephone touch the crossfade, dim or tempo, and behind what switch? ("fade the output over 16 bars" needs one of them)</td><td>Before experiment 1 cases are written</td><td>Decided: the grammar covers the whole control surface; safety lives in layered bridge modes</td></tr>
     </tbody>
   </table>
 </section>
