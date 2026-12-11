@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Overview: Baseline</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-overview" data-epic="baseline" data-status="active">
+
+<header>
+  <h1>Epic Overview: Baseline</h1>
+</header>
+
+<section id="vision">
+  <h2>Epic Vision</h2>
+  <p>Repository and docs setup for telephone: the Spiderweb docs system, the plans imported as references, and the <a href="../llm-controller/epic-overview.html">llm-controller</a> epic that holds the project's goals, roadmap and risks.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Feature</th></tr></thead>
+      <tbody>
+        <tr><td>P0</td><td>Spiderweb docs bootstrapped for Claude Code and OpenCode</td></tr>
+        <tr><td>P1</td><td>Original and revised plans imported as references</td></tr>
+        <tr><td>P2</td><td>llm-controller epic overview and risk registry</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope (Deferred)</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Feature</th><th>Rationale</th></tr></thead>
+      <tbody>
+        <tr><td>D0</td><td>Experiment sprints</td><td>Planned one at a time with the user, under llm-controller</td></tr>
+      </tbody>
+    </table>
+  </section>
+</section>
+
+<section id="phase-structure">
+  <h2>Phase Structure</h2>
+  <table>
+    <thead><tr><th>Phase</th><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr></thead>
+    <tbody>
+      <tr>
+        <td rowspan="1"><a href="phase-0/">Phase 0</a></td>
+        <td><a href="phase-0/sprint-0-bootstrap/">Sprint 0</a></td>
+        <td>Repo and docs setup</td>
+        <td data-status="planned">Planned</td>
+        <td>-</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="acceptance">
+  <h2>Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox" checked> Plans are in <code>Docs/references/</code> and the llm-controller epic has an overview and risk registry</li>
+    <li><input type="checkbox" checked> Claude Code auto memory is off; its one note now lives in the llm-controller epic overview</li>
+    <li><input type="checkbox" checked> validate-docs.mjs passes with zero violations</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <span aria-current="page">Baseline</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Visualizer LLM controller: revised plan — References</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="none">
+
+<header>
+  <h1>Visualizer LLM controller: revised plan</h1>
+  <div class="meta">
+    <span>Date: 2026-12-10</span>
+    <span>Imported from the Claude Doc, revision 24. The two diagrams are not included.</span>
+  </div>
+</header>
+
+<section id="summary">
+  <h2>Summary</h2>
+  <p>A small dense language model, loaded only while the feature is on, turns English commands into validated visualizer changes in about 3 s. It uses as little memory, memory-bus traffic and CPU/GPU time as possible, because the visualizer, DJ and audio software, and everyday apps keep running alongside it.</p>
+  <ul>
+    <li><strong>Language understanding first.</strong> The model writes a short plain-text command language, constrained by a grammar at every step. Its words are ordinary English the model already knows, so no new tokens or embeddings are trained.</li>
+    <li><strong>Validity and state live in the bridge.</strong> A local daemon owns the scene graph, HTTP calls, value scaling, version checks and undo. The model never sees URLs, JSON or IDs.</li>
+    <li><strong>Off the renderer&#x27;s GPU.</strong> Inference runs on the Neural Engine or a few capped CPU cores, behind one backend interface that can also run on the RX 6900 XT.</li>
+    <li><strong>The smallest model that passes.</strong> Dense models are tried from ~0.6B upward, and the first to clear the golden test suite ships. A looped model (Ouro) is tested only if dense models fall short.</li>
+  </ul>
+  <p>This plan revises the original blueprint (visualization_engine_looped_llm_controller_architecture_plan.md). The last section lists what changed and why.</p>
+</section>
+
+<section id="goals-and-constraints">
+  <h2>Goals and constraints</h2>
+  <p>The host machine comes first: the controller is a guest that can be switched on and off. When goals conflict, the higher one wins.</p>
+  <table>
+    <tr><th>Priority</th><th>Goal</th><th>What it means in practice</th></tr>
+    <tr><td>1</td><td>Never disturb the host</td><td>No dropped visualizer frames, no audio dropouts in Rekordbox or FL Studio, no noticeable slowdown in other apps</td></tr>
+    <tr><td>2</td><td>Real natural-language understanding</td><td>Oblique, artistic and relative phrasing works. Ambiguous requests get a clarifying question, not a guess</td></tr>
+    <tr><td>3</td><td>Minimal resource use</td><td>The least resident memory, memory-bus traffic and CPU/GPU time that still meets priority 2. Loads and unloads cleanly on a toggle</td></tr>
+    <tr><td>4</td><td>About 3 s or less to action</td><td>From command to state change. Faster is welcome but not worth extra resources</td></tr>
+  </table>
+  <p><strong>Hardware.</strong> The M3 Max MacBook Pro (64 GB) is the required target: a design that fails there fails. It may be running the visualizer, Rekordbox or FL Studio, Chrome and VS Code at once, so the controller has a share of roughly 10 GB of free memory at most. Running on the RX 6900 XT (16 GB) is a nice-to-have, so backend-specific code stays behind one interface.</p>
+  <p><strong>Non-goals.</strong></p>
+  <ul>
+    <li>Running on smaller Macs.</li>
+    <li>Per-frame control by the model. Bridge-side ramps handle motion.</li>
+    <li>Long session memory in the model&#x27;s context. The bridge&#x27;s scene graph holds state.</li>
+  </ul>
+</section>
+
+<section id="system-architecture">
+  <h2>System architecture</h2>
+  <p>Each part has one job. The model interprets English, the bridge enforces validity and owns state, the status display keeps the user informed, and the visualizer keeps the GPU.</p>
+  <p><em>[Diagram in the source doc: system architecture · 5 parts]</em></p>
+  <p>The model never touches HTTP, JSON or the GPU&#x27;s render queue. Swapping backends (Neural Engine, CPU, RX 6900 XT) changes only the model box.</p>
+</section>
+
+<section id="command-language-and-constrained-decoding">
+  <h2>Command language and constrained decoding</h2>
+  <p>The model writes a short plain-text command language. A grammar built from the live scene graph allows only valid continuations at every step, so output is always well-formed and names real nodes.</p>
+  <pre><code>user:   bring palette 3&#x27;s darks toward red, but not as red as palette 5
+model:  intent: warmer darks on palette 3, less red than palette 5
+        get palette 3 darks; get palette 5 darks
+bridge: palette 3 darks: red 18 green 12 blue 15 | palette 5 darks: red 42 green 10 blue 11
+model:  set palette 3 darks.red 30</code></pre>
+  <table>
+    <tr><th>Command</th><th>Form</th><th>Bridge action</th></tr>
+    <tr><td>Read</td><td><code>get &lt;node&gt; [&lt;group&gt;]</code></td><td>Fetches the node and injects its current values as text</td></tr>
+    <tr><td>Read defaults</td><td><code>defaults &lt;type&gt; [&lt;group&gt;]</code></td><td>Served from the bridge&#x27;s schema cache</td></tr>
+    <tr><td>Set</td><td><code>set &lt;node&gt; &lt;param&gt; &lt;0-100&gt;</code></td><td>Writes the parameter</td></tr>
+    <tr><td>Ramp</td><td><code>ramp &lt;node&gt; &lt;param&gt; &lt;0-100&gt; over &lt;n&gt; &lt;unit&gt;</code></td><td>Interpolates toward the value every frame</td></tr>
+    <tr><td>Create or splice</td><td><code>create &lt;type&gt; [between &lt;src&gt; and &lt;dst&gt;]</code></td><td>Creates the node, rewiring edges atomically</td></tr>
+    <tr><td>Delete</td><td><code>delete &lt;node&gt;</code></td><td>Removes the node</td></tr>
+    <tr><td>Connect / disconnect</td><td><code>link &lt;src&gt; to &lt;dst&gt;</code> / <code>unlink &lt;src&gt; from &lt;dst&gt;</code></td><td>Adds or removes the edge</td></tr>
+    <tr><td>Ask</td><td><code>ask &quot;&lt;question&gt;&quot;</code></td><td>Shows a clarifying question; nothing changes</td></tr>
+    <tr><td>Abort</td><td><code>abort &lt;reason&gt;</code></td><td>Nothing changes; the reason is shown</td></tr>
+  </table>
+  <p>Nodes are named as <code>palette 3</code>, <code>selected</code> (the node selected in the UI) or <code>last</code> (the node created earlier in the same command). Commands are separated by <code>;</code>.</p>
+  <p><strong>Grammar.</strong> Rebuilt whenever the scene graph changes:</p>
+  <ul>
+    <li>node references allow only nodes that exist;</li>
+    <li>parameters allow only those of the node&#x27;s type;</li>
+    <li><code>between</code> allows only directly connected pairs;</li>
+    <li>values allow only integers 0-100.</li>
+  </ul>
+  <p>It can be implemented with llguidance or XGrammar, which compile grammars in milliseconds, or as a hand-written state machine checked against a prefix tree of the tokenizer&#x27;s tokens. When only one continuation is legal, these libraries append it without running the model. The grammar guarantees validity, not correctness.</p>
+  <p><strong>Values.</strong> Integers 0-100 over each parameter&#x27;s normalized range. The bridge maps them to engine floats, including log and wrap-around curves. Pretrained models already order numbers at this scale.</p>
+  <p><strong>Intent line.</strong> A free-text line capped at about 20 tokens restates the request before the commands. It is cheap explicit reasoning, and the status display and logs show it.</p>
+  <p><strong>Tokenization.</strong> Text the grammar forces is appended the way the tokenizer would normally split it. Fine-tuning uses the same language, so the model only sees familiar token splits.</p>
+  <p><strong>Special tokens</strong> (one per command word and per value) remain an ablation in experiments 1 and 4, not the default.</p>
+</section>
+
+<section id="command-lifecycle-and-user-experience">
+  <h2>Command lifecycle and user experience</h2>
+  <p>Each command is a tracked job that the user can see throughout: queued, thinking, applied, failed, or answered with a question.</p>
+  <p><strong>Input.</strong> Typed commands first. Voice input (local speech-to-text) is optional and budgeted separately: it adds memory, and it would compete with an LLM running on the Neural Engine.</p>
+  <p><strong>Selection.</strong> The node selected in the visualizer&#x27;s UI is available as <code>selected</code>, so &quot;warm this up&quot; works without naming a node.</p>
+  <p><strong>Status display.</strong> Shows the current job and its intent line, then the result, the abort reason or the clarifying question.</p>
+  <p><strong>Concurrency.</strong></p>
+  <ul>
+    <li>One command runs at a time. A new command queues behind it; cancel stops the current one and discards its uncommitted writes.</li>
+    <li>Every observed node carries a version stamp. If a manual tweak or ramp changed it between <code>get</code> and <code>set</code>, the bridge re-observes and re-runs the final step, or reports a conflict.</li>
+    <li>A <code>set</code> or <code>ramp</code> on a parameter with an active ramp replaces that ramp.</li>
+  </ul>
+  <p><strong>Undo.</strong> One undo step per command, including multi-step chains and splices. Undoing a ramp restores its start value.</p>
+  <p><strong>On and off.</strong> Off unloads the model and frees its memory. On loads memory-mapped weights and a cached compiled model; load time is measured in experiment 3.</p>
+</section>
+
+<section id="model-choice">
+  <h2>Model choice</h2>
+  <p>The plan ships the smallest dense model that passes the golden suite, trying sizes in order. Dense models have mature runtimes on the Neural Engine, the CPU and the RX 6900 XT, and they read the fewest bytes per token for their quality.</p>
+  <table>
+    <tr><th>Candidate</th><th>Weights in memory</th><th>Weights read per token</th><th>Notes</th></tr>
+    <tr><td>Dense ~0.6B, 8-bit</td><td>~0.6 GB</td><td>~0.6 GB</td><td>Smallest; likely weak on oblique phrasing</td></tr>
+    <tr><td>Dense ~1.7B, 4-bit</td><td>~1 GB</td><td>~1 GB</td><td>If 4-bit holds quality</td></tr>
+    <tr><td>Dense ~1.7B, 8-bit</td><td>~1.8 GB</td><td>~1.8 GB</td><td>Expected sweet spot</td></tr>
+    <tr><td>Dense ~4B, 4-bit</td><td>~2.3 GB</td><td>~2.3 GB</td><td>Upper end of the memory budget</td></tr>
+    <tr><td>Ouro-1.4B, 8-bit, 4 loops</td><td>~1.5 GB</td><td>~5.6 GB</td><td>Conditional; see below</td></tr>
+  </table>
+  <p>MoE models are excluded: their footprint is their total parameter count.</p>
+  <p><strong>Ouro is conditional.</strong> It is tested only if the best in-budget dense model misses the language bar. It is smaller than a dense 4B but reads about 2.4× the bytes per token, needs a custom port on every backend, and has no llama.cpp path for the RX 6900 XT. If adopted, every token runs all 4 loops; no early exit. Early exit leaves the deeper loops&#x27; KV-cache entries unwritten, which later tokens would read.</p>
+  <p><strong>Better language without more parameters</strong>, in order of expected value:</p>
+  <ol>
+    <li>Real phrasing in the data: logged live commands, corrected and fed back into training.</li>
+    <li>The intent line and the <code>ask</code> command.</li>
+    <li>Paraphrase-heavy synthetic training data.</li>
+    <li>The next model size up, last.</li>
+  </ol>
+</section>
+
+<section id="compute-placement-and-resource-budget">
+  <h2>Compute placement and resource budget</h2>
+  <p>Inference runs on the Neural Engine or a few capped CPU cores, leaving the GPU to the visualizer. Every backend sits behind one interface (load, prefill, next-token logits, unload), and the bridge applies the grammar mask on the CPU.</p>
+  <table>
+    <tr><th>Backend</th><th>Competes with</th><th>Strengths</th><th>Risks</th></tr>
+    <tr><td>Neural Engine (Core ML)</td><td>Memory bus only</td><td>Frees both CPU and GPU; runs 4- and 8-bit compressed weights</td><td>Conversion effort; unsupported operations silently fall back to CPU or GPU; fp16 only; speed unmeasured; shared with any voice model</td></tr>
+    <tr><td>CPU, capped cores</td><td>Memory bus, CPU time, heat</td><td>Full control over thread count, priority and pausing; mature runtimes (llama.cpp, MLX)</td><td>Audio dropouts if it starves Rekordbox or FL Studio; slow prefill without caching; heat can slow the GPU</td></tr>
+    <tr><td>GPU in frame slack</td><td>GPU time and memory bus</td><td>Fastest</td><td>Needs slack measured from GPU timestamps, plus chunked prefill and decode. Built only if both options above fail</td></tr>
+    <tr><td>RX 6900 XT over LAN (llama.cpp)</td><td>Nothing on the Mac</td><td>Zero load on the Mac</td><td>Optional; same model and grammar; adds a network hop</td></tr>
+  </table>
+  <p><strong>Memory budget.</strong> Proposed ceiling: about 2.5 GB resident while on, zero while off.</p>
+  <table>
+    <tr><th>Item</th><th>Estimate</th></tr>
+    <tr><td>Model weights</td><td>0.6–2.3 GB, by candidate</td></tr>
+    <tr><td>KV cache at a 2k-token context</td><td>~100–250 MB, by model</td></tr>
+    <tr><td>Runtime buffers and compiled kernels</td><td>Capped explicitly (e.g. MLX&#x27;s cache limit); measured in experiment 3</td></tr>
+    <tr><td>Bridge daemon</td><td>Tens of MB</td></tr>
+  </table>
+  <p><strong>Memory-bus traffic.</strong> With a 3 s budget, decoding can be paced instead of run flat out. A 20-token command on a dense 1.7B at 8-bit reads about 36 GB of weights. Spread over 2 s, that is ~18 GB/s, about 5% of the M3 Max&#x27;s ~400 GB/s. Experiment 2 measures how much the visualizer itself uses.</p>
+  <p><strong>CPU etiquette.</strong> Cap inference at a few cores and run it at reduced priority (a macOS quality-of-service class below user-interactive). Verify with audio software running that it causes no dropouts.</p>
+  <p><strong>Prefill.</strong> The fixed system prompt stays cached across commands. The scene header sits at the end of the prompt, so a graph change re-processes only a short tail.</p>
+</section>
+
+<section id="training-plan">
+  <h2>Training plan</h2>
+  <p>Training is a plain LoRA fine-tune of the chosen dense model, run in MLX on the M3 Max. The command language uses the existing vocabulary, so no new tokens or embedding layers are trained.</p>
+  <ul>
+    <li>LoRA rank 16–32 on the attention and MLP projections.</li>
+    <li>Loss only on the model&#x27;s own output (the intent line and commands). User prompts and injected observations are masked.</li>
+    <li>2,000–5,000 traces for the first run; 10,000–20,000 once the command language is stable.</li>
+    <li>Run time for a dense 1.7B on 5,000 traces is expected in hours, not days; measured on the first run.</li>
+  </ul>
+  <p><strong>Export.</strong> Each trained model is exported at 8-bit and 4-bit: Core ML for the Neural Engine, GGUF for llama.cpp. The golden suite runs on every exported form, because conversion and quantization can change behaviour.</p>
+  <p><strong>If Ouro is adopted.</strong></p>
+  <ul>
+    <li>Port to MLX and check logit parity with the reference implementation.</li>
+    <li>Train with the loss summed equally over all 4 loop depths.</li>
+    <li>Run a fixed 4 loops at inference.</li>
+    <li>For Core ML, export one loop and call it 4 times, and check fp16 stability across loops.</li>
+  </ul>
+</section>
+
+<section id="data-factory-and-semantic-grounding">
+  <h2>Data factory and semantic grounding</h2>
+  <p>One <code>ontology.yaml</code> drives a frontier API model that writes traces in the command language. Every trace is executed on the mock engine before it is kept. Expected API cost is $20–75.</p>
+  <p><strong>Trace mix.</strong></p>
+  <ul>
+    <li>Oblique paraphrases: 15–30 per parameter, without naming the parameter.</li>
+    <li>Minimal pairs: &quot;glow dimmer&quot; → intensity, &quot;glow tighter&quot; → radius, &quot;glow hits fewer areas&quot; → raise threshold.</li>
+    <li>Relative and comparative commands over observed values.</li>
+    <li>References to <code>selected</code> and <code>last</code>.</li>
+    <li>Coupled changes and graph idioms (&quot;swap blur 2 for glow&quot; creates before it deletes), and ramps with durations.</li>
+    <li>Ambiguous requests answered with <code>ask</code>; impossible ones with <code>abort</code> and a reason.</li>
+    <li>About 10% general English, to protect comprehension and the intent line. Lowered if the golden suite shows no loss without it.</li>
+  </ul>
+  <p><strong>Real-phrasing loop.</strong> Every live command is logged with its intent line and commands. Corrected mistakes become new training examples. This is the main long-term path to better natural language.</p>
+  <p><strong>Where node knowledge lives.</strong></p>
+  <table>
+    <tr><th>Tier</th><th>Where</th><th>Contents</th></tr>
+    <tr><td>Core ontology</td><td>Model weights</td><td>Stable node types, parameter behaviour, synonyms, common idioms</td></tr>
+    <tr><td>New or experimental nodes</td><td>Cached system prompt</td><td>Nodes not yet trained on, user aliases</td></tr>
+    <tr><td>Rare plugins</td><td>Fetched on demand</td><td>A short spec card injected by a <code>man &lt;type&gt;</code> read</td></tr>
+  </table>
+  <p><strong>Evaluation.</strong> A golden suite of 100+ commands written by hand in your own phrasing, never generated. Relative commands are scored against an acceptable value range, and ambiguous ones count as correct when the model asks. Generated phrasing is audited for variety against the golden suite.</p>
+</section>
+
+<section id="derisking-experiments">
+  <h2>Derisking experiments</h2>
+  <p>Six experiments run cheapest and most decisive first. Nothing is ported or custom-built until experiment 3 has picked a backend. The pass bars are proposals, to be tightened once the first measurements exist.</p>
+  <table>
+    <tr><th>#</th><th>Experiment</th><th>Question it answers</th><th>Proposed pass bar</th><th>If it fails</th></tr>
+    <tr><td>1</td><td>A frontier model drives the bridge on 50 real commands, in the text language and in a special-token variant</td><td>Is the language expressive and learnable?</td><td>&gt;90% correct commands</td><td>Revise the language before any data generation</td></tr>
+    <tr><td>2</td><td>Profile the host with the visualizer and audio software running: GPU time per frame (from GPU timestamps), free memory, memory-bus use</td><td>What headroom does the controller really have?</td><td>Numbers recorded for a heavy scene</td><td>Sets the budgets; no fail case</td></tr>
+    <tr><td>3</td><td>Off-the-shelf dense models (0.6B–4B) on the Neural Engine, capped CPU and the GPU, with the full app mix running</td><td>Can inference coexist with the host?</td><td>No dropped frames, no audio dropouts, ≤3 s per command, within the memory ceiling, acceptable load time</td><td>RX 6900 XT over LAN; GPU slack scheduling last</td></tr>
+    <tr><td>4</td><td>Base models plus grammar, few-shot, on the golden suite, with and without the intent line</td><td>How far does no training go?</td><td>Baseline recorded</td><td>Sets the fine-tuning target; no fail case</td></tr>
+    <tr><td>5</td><td>Mock engine, 2,000–5,000 traces, LoRA on two dense sizes</td><td>Does fine-tuning reach the bar, and at what size?</td><td>Golden suite passes at an in-budget size</td><td>Next size up; more real-phrasing data</td></tr>
+    <tr><td>6</td><td>Ouro-1.4B, only if experiment 5 fails within the memory ceiling</td><td>Does looping buy language quality per byte?</td><td>Beats the best in-budget dense model</td><td>Stay dense</td></tr>
+  </table>
+  <p>Experiment 3 is the dealbreaker: it decides whether the controller can live on the Mac at all.</p>
+</section>
+
+<section id="roadmap">
+  <h2>Roadmap</h2>
+  <p>Five phases with two decision gates: one after derisking proves the controller can coexist with the host, one after fine-tuning picks the model size.</p>
+  <p><em>[Diagram in the source doc: roadmap · 5 phases, 2 gates]</em></p>
+  <p>If Gate A fails on coexistence, the RX 6900 XT over LAN is tried before any GPU scheduling work on the Mac. If Gate B finds no in-budget dense model, Ouro is tested (experiment 6). Effort estimates are redone after Phase 0, once real speeds and headroom are measured.</p>
+</section>
+
+<section id="risks-open-questions-and-changes-from-the-original-plan">
+  <h2>Risks, open questions and changes from the original plan</h2>
+  <p>The top risk is disturbing the host machine, through audio dropouts as much as dropped frames. Every model and language risk has a fallback that leaves the rest of the plan intact.</p>
+  <p><strong>Risks.</strong></p>
+  <table>
+    <tr><th>Risk</th><th>Impact</th><th>Mitigation</th><th>Tested by</th></tr>
+    <tr><td>Inference starves audio threads</td><td>Audible dropouts in Rekordbox or FL Studio</td><td>Neural Engine first; capped CPU cores at reduced priority</td><td>Experiment 3, long soak test</td></tr>
+    <tr><td>Memory-bus contention drops frames</td><td>Visible stutter</td><td>Paced decoding; smallest passing model</td><td>Experiments 2, 3</td></tr>
+    <tr><td>Neural Engine conversion fails or silently falls back</td><td>Best backend lost</td><td>Capped CPU; RX 6900 XT</td><td>Experiment 3</td></tr>
+    <tr><td>Small dense model too weak on artistic phrasing</td><td>Wrong parameters chosen</td><td>Real-phrasing loop, intent line, <code>ask</code>, next size up, then Ouro</td><td>Experiments 4–6</td></tr>
+    <tr><td>Scene changes between read and write</td><td>Manual edits or ramps clobbered</td><td>Version stamps and re-observation</td><td>Bridge tests in Phase 1</td></tr>
+    <tr><td>Resident memory above estimate</td><td>Pressure on other apps</td><td>Explicit cache limits; measure real resident size</td><td>Experiment 3</td></tr>
+    <tr><td>Exported model behaves differently from the trained one</td><td>Silent quality loss</td><td>Golden suite on every export</td><td>Phase 3</td></tr>
+    <tr><td>Synthetic data does not match real phrasing</td><td>Good test scores, poor live use</td><td>Hand-written golden suite; logging loop</td><td>Golden suite</td></tr>
+  </table>
+  <p><strong>Open questions.</strong></p>
+  <ul>
+    <li>Memory ceiling: is ~2.5 GB resident while on acceptable?</li>
+    <li>What frame rate does the visualizer target, and what is its GPU time per frame with the full app mix?</li>
+    <li>Ramp duration units: seconds, beats or bars? Can ramps sync to the DJ software&#x27;s tempo?</li>
+    <li>How does the visualizer&#x27;s UI expose the selected node to the bridge?</li>
+    <li>Is voice input wanted, and which speech-to-text model? Would it share the Neural Engine?</li>
+    <li>Colour parameters: per channel, or one colour parameter with sub-values?</li>
+    <li>Does the chosen base model&#x27;s licence allow this use?</li>
+  </ul>
+  <p><strong>Changes from the original blueprint.</strong></p>
+  <table>
+    <tr><th>Item</th><th>Status</th><th>Reason</th></tr>
+    <tr><td>Ouro as the core model</td><td>Conditional</td><td>Dense first: mature runtimes, less bus traffic, portable to the RX 6900 XT</td></tr>
+    <tr><td>Special tokens and value buckets</td><td>Ablation only</td><td>Plain text uses words the model already knows, needs no embedding training, and avoids rarely-trained value tokens</td></tr>
+    <tr><td>Learned exit gate, KL loss, early exit</td><td>Dropped</td><td>Early exit corrupts the KV cache unless handled, and is not needed off the GPU</td></tr>
+    <tr><td>Cooperative GPU frame-slack scheduler</td><td>Last resort</td><td>The Neural Engine and CPU avoid the render queue entirely</td></tr>
+    <tr><td>Parallel candidate voting</td><td>Dropped</td><td>Breaks on multi-step commands; adds cache pressure</td></tr>
+    <tr><td>20–30% general English replay</td><td>~10%</td><td>Output is mostly command text</td></tr>
+    <tr><td>Embedding-based synonym hints</td><td>Dropped</td><td>No source of embeddings without adding a model</td></tr>
+    <tr><td>vLLM on ROCm</td><td>Dropped</td><td>The RX 6900 XT, if used, runs llama.cpp</td></tr>
+    <tr><td>Sub-500 ms latency</td><td>Replaced</td><td>About 3 s is acceptable; language quality and host safety matter more</td></tr>
+    <tr><td>1–3 hour training runs</td><td>To measure</td><td>Depends on model size and trace count</td></tr>
+  </table>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">Docs Home</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Visualizer LLM controller: revised plan</span>
+</nav>
+
+</article>
+
+</body>
+</html>

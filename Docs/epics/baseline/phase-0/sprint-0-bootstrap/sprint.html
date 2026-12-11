@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Repo and docs setup — Phase 0 — baseline</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="baseline" data-phase="0" data-sprint="0" data-status="active">
+
+<header>
+  <h1>Sprint 0: Repo and docs setup</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: —</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Put the project's planning into the Spiderweb docs system, so that plans, decisions and open
+  questions live in the repo and the next sprint (the first experiment) can be planned here.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The plan lived in a Claude Doc and an older markdown export, with project constraints in Claude
+  Code's memory. Spiderweb replaces all three; agent memory is not used in this repo.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Bootstrap Spiderweb with <code>--agent both</code> (Claude Code and OpenCode)</li>
+      <li>Import the original and revised plans as references</li>
+      <li>Create the <a href="../../../llm-controller/epic-overview.html">llm-controller</a> epic overview and risk registry from the revised plan</li>
+      <li>Move the Claude Code memory note into the docs and delete it</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Experiment sprints: each is planned with the user before it starts</li>
+      <li>The draft experiment code on <code>parked/experiments</code>: reviewed when its sprint is planned</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Docs system</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Bootstrap Spiderweb for Claude Code and OpenCode</strong>
+        <data data-files="AGENTS.md CLAUDE.md .claude/settings.json Docs/conventions.html"></data>
+        <p>Run <code>../spiderweb/bootstrap.sh --agent both .</code>. Claude Code auto memory is turned off in <code>.claude/settings.json</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Import the plans as references</strong>
+        <data data-files="Docs/references/original-plan.html Docs/references/revised-plan.html"></data>
+        <p>The revised plan comes from the current Claude Doc (revision 24), replacing the older markdown export.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Project epic</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create the llm-controller epic overview and risk registry</strong>
+        <data data-files="Docs/epics/llm-controller/epic-overview.html Docs/epics/llm-controller/risk-registry.html"></data>
+        <p>Goals, priority order, hardware, scope and roadmap phases in the overview; risks and open questions in the registry.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Move the Claude Code memory note into the docs</strong>
+        <p>Its content (target hardware, guest constraints, priority order) is in the epic overview's vision. Delete the note and its index line.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Plan the next sprint</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Agree the first experiment sprint with the user</strong>
+        <p>Under llm-controller phase 0: what gets built, the pass bar, and the cost (API spend, load on the machine).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Docs validate with zero violations</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">baseline</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Repo and docs setup</span>
+</nav>
+
+</article>
+
+</body>
+</html>

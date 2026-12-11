@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Original plan: looped-LLM controller blueprint — References</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="none">
+
+<header>
+  <h1>Visualization Engine Looped-LLM Network Controller</h1>
+  <div class="meta"><span>The original blueprint, superseded by the revised plan. Kept for reference.</span></div>
+</header>
+
+<p><strong>Architectural Blueprint &amp; Implementation Plan</strong></p>
+<hr>
+<section id="summary"><h2 id="summary">1. Executive Summary &amp; Design Philosophy</h2>
+<p>This document specifies the architecture and implementation plan for a local, low-latency, natural-language network controller for a node-based visualization engine operating over HTTP. The system translates semantically rich, optionally relative English commands—such as <em>“change the palette 3 node to bring dark regions more towards red, but not as red as the settings of the palette 5 node”</em>—into deterministic, graph-valid HTTP state mutations in under 500 ms.</p>
+<h3 id="core-architectural-thesis">Core Architectural Thesis</h3>
+<p>Rather than forcing a small language model to emit verbose JSON, perform floating-point arithmetic, or track unbounded session state purely inside its weights, the system splits labor cleanly across three boundaries:</p>
+<ol>
+<li><strong>Latent Semantic &amp; Relational Compute (Looped LLM):</strong> A small, fluent looped Transformer (<strong>ByteDance Ouro-1.4B or Ouro-2.6B</strong>, $R=4$ recurrent loops) handles messy English parsing, perceptual-to-parameter mapping, comparative role-binding, and ordinal reasoning over normalized value tokens.</li>
+<li><strong>Protocol &amp; Graph Invariants (Controller Bridge):</strong> A lightweight local daemon translates between a compact special-token wire protocol and the visualization engine’s HTTP/JSON surface. It maintains a live mirror of the scene graph and enforces an <strong>$O(1)$ Attributed DFA logit mask</strong> before Softmax, making invalid syntax, nonexistent node IDs, or illegal graph splices mathematically impossible.</li>
+<li><strong>Horizontal + Vertical Compute:</strong> Fixed-cap vertical looping ($R \le 4$) provides deep local reasoning per token without ballooning parameter count, while autoregressive multi-turn emission (<code>&lt;GET&gt;</code> $\rightarrow$ <code>&lt;OBS&gt;</code> $\rightarrow$ <code>&lt;PATCH&gt;</code>) and the bridge’s live symbol table handle arbitrary-length sessions.</li>
+</ol>
+<hr>
+</section><section id="system-topology"><h2 id="system-topology">2. System Topology</h2>
+<pre><code class="language-text">[User English Command]
+         │
+         ▼
+┌────────────────────────────────────────────────────────────────┐
+│  Layer 1: Looped LLM + O(1) Attributed DFA Logit Mask          │
+│  • Model: ByteDance/Ouro-1.4B or Ouro-2.6B (Q8 / BF16)         │
+│  • Input: Cached topology header + English command + &lt;OBS&gt;     │
+│  • Output: Strictly masked special-token control frames        │
+└───────────────────────────────┬────────────────────────────────┘
+                                │ Token IDs (&lt;GET&gt;, &lt;PATCH&gt;, &lt;CREATE&gt;, &lt;OBS&gt;)
+                                ▼
+┌────────────────────────────────────────────────────────────────┐
+│  Layer 2: The Controller Bridge (Local Daemon: Rust or Python) │
+│  • Token Frame ◄──► HTTP/JSON Codec                            │
+│  • Engine Float ◄──► Single-Token Value Scaler (&lt;V_000&gt;..&lt;V_100&gt;)
+│  • Live Scene Symbol Table (nodes, edges, ports, aliases)      │
+│  • Dynamic DFA Logit Mask Generator                            │
+│  • HTTP/2 Keep-Alive Pool + Clamping + Undo/Rollback Stack     │
+└───────────────────────────────┬────────────────────────────────┘
+                                │ Standard HTTP (GET / POST / PATCH / DELETE)
+                                ▼
+┌────────────────────────────────────────────────────────────────┐
+│  Layer 3: Visualization Engine HTTP Surface                    │
+└────────────────────────────────────────────────────────────────┘
+</code></pre>
+<h3 id="vision">Division of Responsibilities</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">Responsibility</th>
+<th style="text-align:left">Looped LLM</th>
+<th style="text-align:left">Controller Bridge</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>English parsing &amp; perceptual mapping</strong></td>
+<td style="text-align:left">Maps artistic phrasing, slang, and relative qualifiers to canonical node/parameter tokens</td>
+<td style="text-align:left">—</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Relative numeric judgment</strong></td>
+<td style="text-align:left">Compares normalized <code>&lt;V_xxx&gt;</code> values from <code>&lt;OBS&gt;</code> and selects target values or <code>&lt;ABORT&gt;</code></td>
+<td style="text-align:left">—</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>HTTP mechanics &amp; JSON</strong></td>
+<td style="text-align:left">Never sees URLs, headers, UUIDs, or JSON syntax</td>
+<td style="text-align:left">Executes concurrent <code>GET</code>/<code>POST</code>/<code>PATCH</code>/<code>DELETE</code> calls over a persistent pool</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Float scaling &amp; precision</strong></td>
+<td style="text-align:left">Never parses or emits ASCII decimals</td>
+<td style="text-align:left">Maps engine floats (linear/log curves) to/from <code>&lt;V_000&gt;</code>…<code>&lt;V_100&gt;</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Syntax &amp; topology safety</strong></td>
+<td style="text-align:left">—</td>
+<td style="text-align:left">Masks illegal transitions, nonexistent IDs, and invalid <code>&lt;BETWEEN&gt;</code> targets before Softmax</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Reversibility &amp; safety</strong></td>
+<td style="text-align:left">—</td>
+<td style="text-align:left">Clamps out-of-range writes and records pre-patch snapshots for instant undo</td>
+</tr>
+</tbody>
+</table>
+<hr>
+</section><section id="wire-protocol-and-attributed-dfa-specification"><h2 id="wire-protocol-and-attributed-dfa-specification">3. Wire Protocol &amp; Attributed DFA Specification</h2>
+<h3 id="minimal-full-control-opcode-surface">3.1 Minimal Full-Control Opcode Surface</h3>
+<p>All parameter updates and live graph mutations are expressed through <strong>seven flat opcodes</strong>, keeping the protocol strictly within a General DFA (no recursive nesting or CFG stack overhead):</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">Opcode</th>
+<th style="text-align:left">Flat Token Frame</th>
+<th style="text-align:left">Bridge HTTP Translation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Read State</strong></td>
+<td style="text-align:left"><code>&lt;GET&gt; &lt;TYPE&gt; &lt;IDX&gt; [&lt;PARAM_GROUP&gt;]</code></td>
+<td style="text-align:left"><code>GET /nodes/{id}</code> (injects normalized <code>&lt;OBS&gt;</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Read Defaults</strong></td>
+<td style="text-align:left"><code>&lt;GET&gt; &lt;DEFAULTS&gt; &lt;TYPE&gt; [&lt;PARAM_GROUP&gt;]</code></td>
+<td style="text-align:left">Served in 0 ms from bridge’s local schema cache</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Update Param</strong></td>
+<td style="text-align:left"><code>&lt;PATCH&gt; &lt;TARGET&gt; &lt;PARAM&gt; &lt;V_xxx&gt;</code></td>
+<td style="text-align:left"><code>PATCH /nodes/{id}/params</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Spawn / Splice</strong></td>
+<td style="text-align:left"><code>&lt;CREATE&gt; &lt;TYPE&gt; [&lt;BETWEEN&gt; &lt;SRC&gt; &lt;DST&gt;]</code></td>
+<td style="text-align:left"><code>POST /nodes</code> (+ atomic edge rewire if <code>&lt;BETWEEN&gt;</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Remove Node</strong></td>
+<td style="text-align:left"><code>&lt;DELETE&gt; &lt;TYPE&gt; &lt;IDX&gt;</code></td>
+<td style="text-align:left"><code>DELETE /nodes/{id}</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Connect Edge</strong></td>
+<td style="text-align:left"><code>&lt;LINK&gt; &lt;SRC&gt; [&lt;OUT_PORT&gt;] &lt;DST&gt; [&lt;IN_PORT&gt;]</code></td>
+<td style="text-align:left"><code>POST /edges</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Disconnect</strong></td>
+<td style="text-align:left"><code>&lt;UNLINK&gt; &lt;SRC&gt; &lt;DST&gt;</code></td>
+<td style="text-align:left"><code>DELETE /edges/{src}/{dst}</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Safe Abort</strong></td>
+<td style="text-align:left"><code>&lt;ABORT&gt; &lt;ERR_CODE&gt;</code></td>
+<td style="text-align:left">No-op + rollback any uncommitted turn state</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Chaining &amp; Execution:</strong> Multiple frames in a single turn are joined with <code>&lt;NEXT&gt;</code> and terminated with <code>&lt;CALL&gt;</code>.</li>
+<li><strong>Ephemeral Creation Handle (<code>&lt;LAST&gt;</code>):</strong> Resolves inside the bridge to the engine ID returned by the preceding <code>&lt;CREATE&gt;</code> in the same batch, enabling atomic create-and-patch without an extra round-trip.</li>
+</ul>
+<h3 id="quantized-value-buckets-v-000-v-100">3.2 Quantized Value Buckets (<code>&lt;V_000&gt;</code> – <code>&lt;V_100&gt;</code>)</h3>
+<p>Instead of ASCII numbers, the tokenizer includes 101 dedicated value tokens (<code>&lt;V_000&gt;</code> through <code>&lt;V_100&gt;</code>) representing 0%–100% normalized parameter range.</p>
+<ul>
+<li><strong>Geometric Initialization:</strong> Before fine-tuning, initialize <code>&lt;V_000&gt;</code>…<code>&lt;V_100&gt;</code> in <code>embed_tokens</code> and <code>lm_head</code> along a smooth linear interpolation (or sinusoidal ramp) between two orthogonal vectors so strict ordinal ordering (<code>&lt;V_018&gt; &lt; &lt;V_030&gt; &lt; &lt;V_042&gt;</code>) exists from step zero.</li>
+</ul>
+<h3 id="execution-plan">3.3 Canonical Execution Patterns</h3>
+<h4 id="pattern-a-relative-parameter-update-2-turn-read-observe-write">Pattern A: Relative Parameter Update (2-Turn Read-Observe-Write)</h4>
+<p><em>Command:</em> <em>“Change palette 3 to bring dark regions more towards red, not as red as palette 5.”</em></p>
+<pre><code class="language-text">Turn 1 (Model):  &lt;GET&gt; &lt;PALETTE&gt; &lt;IDX_3&gt; &lt;DARKS&gt; &lt;NEXT&gt; &lt;GET&gt; &lt;PALETTE&gt; &lt;IDX_5&gt; &lt;DARKS&gt; &lt;CALL&gt;
+Bridge (Inject): &lt;OBS&gt; &lt;PALETTE&gt; &lt;IDX_3&gt; &lt;DARKS&gt; &lt;R&gt; &lt;V_018&gt; &lt;G&gt; &lt;V_012&gt; &lt;B&gt; &lt;V_015&gt;
+                 &lt;SEP&gt; &lt;PALETTE&gt; &lt;IDX_5&gt; &lt;DARKS&gt; &lt;R&gt; &lt;V_042&gt; &lt;G&gt; &lt;V_010&gt; &lt;B&gt; &lt;V_011&gt; &lt;/OBS&gt;
+Turn 2 (Model):  &lt;PATCH&gt; &lt;PALETTE&gt; &lt;IDX_3&gt; &lt;DARKS_R&gt; &lt;V_030&gt; &lt;CALL&gt;
+</code></pre>
+<p><em>(If <code>palette 3</code> already had <code>&lt;R&gt; &lt;V_055&gt;</code>, Turn 2 emits <code>&lt;ABORT&gt; &lt;ERR_BOUNDS&gt; &lt;CALL&gt;</code>.)</em></p>
+<h4 id="pattern-b-single-turn-create-absolute-configure">Pattern B: Single-Turn Create + Absolute Configure</h4>
+<p><em>Command:</em> <em>“Drop a bloom node between shader 2 and output and set its intensity to 30%.”</em></p>
+<pre><code class="language-text">Turn 1 (Model):  &lt;CREATE&gt; &lt;BLOOM&gt; &lt;BETWEEN&gt; &lt;SHADER&gt; &lt;IDX_2&gt; &lt;OUT&gt; &lt;IDX_0&gt;
+                 &lt;NEXT&gt; &lt;PATCH&gt; &lt;LAST&gt; &lt;INTENSITY&gt; &lt;V_030&gt; &lt;CALL&gt;
+</code></pre>
+<h4 id="pattern-c-read-first-create-relative-configure-zero-orphan-nodes">Pattern C: Read-First Create + Relative Configure (Zero Orphan Nodes)</h4>
+<p><em>Command:</em> <em>“Splice a grade between palette 3 and output, darks warmer than default but below palette 5.”</em></p>
+<pre><code class="language-text">Turn 1 (Model):  &lt;GET&gt; &lt;DEFAULTS&gt; &lt;GRADE&gt; &lt;DARKS&gt; &lt;NEXT&gt; &lt;GET&gt; &lt;PALETTE&gt; &lt;IDX_5&gt; &lt;DARKS&gt; &lt;CALL&gt;
+Bridge (Inject): &lt;OBS&gt; &lt;DEFAULTS&gt; &lt;GRADE&gt; &lt;DARKS&gt; &lt;R&gt; &lt;V_020&gt; ... &lt;SEP&gt; &lt;PALETTE&gt; &lt;IDX_5&gt; ... &lt;R&gt; &lt;V_042&gt; &lt;/OBS&gt;
+Turn 2 (Model):  &lt;CREATE&gt; &lt;GRADE&gt; &lt;BETWEEN&gt; &lt;PALETTE&gt; &lt;IDX_3&gt; &lt;OUT&gt; &lt;IDX_0&gt;
+                 &lt;NEXT&gt; &lt;PATCH&gt; &lt;LAST&gt; &lt;DARKS_R&gt; &lt;V_031&gt; &lt;CALL&gt;
+</code></pre>
+<h3 id="dynamic-graph-invariant-masking-and-prefix-caching">3.4 Dynamic Graph-Invariant Masking &amp; Prefix Caching</h3>
+<ul>
+<li><strong>Cached Topology Header:</strong> A compact live header (<code>N:[cam:0,pal:3,pal:5,out:0] E:[0-&gt;3,3-&gt;0]</code>, ~30–120 tokens) sits right after the static system prompt. Pure <code>&lt;PATCH&gt;</code> commands never invalidate this KV cache; topology mutations only trigger a sub-10 ms delta prefill.</li>
+<li><strong>Live Attribute Masking:</strong> At every decode step, the bridge’s <code>LogitsProcessor</code> queries its live symbol table to zero out illegal logits before Softmax:
+<ul>
+<li>After <code>&lt;TYPE&gt;</code>, allow only <code>&lt;IDX_k&gt;</code> values that currently exist in the scene.</li>
+<li>After <code>&lt;CREATE&gt; &lt;TYPE&gt; &lt;BETWEEN&gt; &lt;SRC&gt;</code>, allow only <code>&lt;DST&gt;</code> nodes directly connected downstream from <code>&lt;SRC&gt;</code>.</li>
+<li>After <code>&lt;LINK&gt; &lt;SRC&gt;</code>, mask out <code>&lt;SRC&gt;</code> and all upstream ancestors (if the engine is a DAG) plus incompatible port types.</li>
+<li>After <code>&lt;TARGET&gt;</code>, allow only <code>&lt;PARAM&gt;</code> tokens belonging to that node’s type.</li>
+</ul>
+</li>
+</ul>
+<hr>
+</section><section id="semantic-grounding-baking-the-manpage"><h2 id="semantic-grounding-baking-the-manpage">4. Semantic Grounding (“Baking the Manpage”)</h2>
+<p>Documentation prose is <strong>not</strong> trained directly via next-token prediction. Instead, the engine’s manpage is compiled into operational behavior across three tiers:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">Tier</th>
+<th style="text-align:left">Storage</th>
+<th style="text-align:left">What Belongs Here</th>
+<th style="text-align:left">Runtime Cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>1. Core Ontology</strong></td>
+<td style="text-align:left"><strong>Baked into weights</strong> (Embeddings + LoRA)</td>
+<td style="text-align:left">Stable node types (30–150 nodes), parameter physics/polarity, perceptual synonyms, coupled presets, graph idioms</td>
+<td style="text-align:left">0 extra prompt tokens</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>2. Volatile / New Nodes</strong></td>
+<td style="text-align:left"><strong>KV-cached system prefix</strong></td>
+<td style="text-align:left">Newly added or experimental nodes not yet retrained on, custom user aliases</td>
+<td style="text-align:left">Near-zero after Turn 1</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>3. Long-Tail Plugins</strong></td>
+<td style="text-align:left"><strong>On-demand <code>&lt;GET&gt; &lt;MAN&gt; &lt;TYPE&gt;</code></strong></td>
+<td style="text-align:left">Rarely used plugins; bridge injects a 30-token dense spec card into <code>&lt;OBS&gt;</code> on demand</td>
+<td style="text-align:left">1 extra read hop when invoked</td>
+</tr>
+</tbody>
+</table>
+<h3 id="weight-baking-pipeline">Weight-Baking Pipeline</h3>
+<ol>
+<li><strong>Semantic Embedding Anchoring:</strong> Initialize each new node/parameter token row in <code>embed_tokens</code> and <code>lm_head</code> to the mean embedding of a short descriptive phrase in the base tokenizer (e.g., <code>&lt;BLOOM&gt;</code> $\leftarrow$ <code>"bloom glow halo highlight light bleed"</code>).</li>
+<li><strong>Synthetic Trace Compilation:</strong> Use a single source-of-truth <code>ontology.yaml</code> + a cheap frontier API model to generate <strong>10,000–20,000 verified multi-turn traces</strong> covering:
+<ul>
+<li><strong>Oblique perceptual paraphrases</strong> (15–30x per parameter without naming the parameter).</li>
+<li><strong>Minimal-pair contrastive sets</strong> (e.g., <em>“glow dimmer”</em> $\rightarrow$ <code>&lt;INTENSITY&gt;</code>, <em>“glow tighter”</em> $\rightarrow$ <code>&lt;RADIUS&gt;</code>, <em>“glow hits fewer areas”</em> $\rightarrow$ raise <code>&lt;THRESHOLD&gt;</code>).</li>
+<li><strong>Coupled multi-knob shifts &amp; topology idioms</strong> (<em>“swap blur 2 for glow”</em> $\rightarrow$ create before delete).</li>
+<li><strong>Contradiction / <code>&lt;ABORT&gt;</code> traces</strong> and invalid-intent rejections.</li>
+<li><strong>Auxiliary Manpage QA (~10%)</strong> linking special tokens to plain-English explanations.</li>
+<li><strong>General English Replay (20%–30%)</strong> (e.g., SmolTalk) to prevent language drift.</li>
+</ul>
+</li>
+</ol>
+<hr>
+</section><section id="model-selection-hardware-allocation-and-performance"><h2 id="model-selection-hardware-allocation-and-performance">5. Model Selection, Hardware Allocation &amp; Performance</h2>
+<h3 id="hardware-split">Hardware Split</h3>
+<ul>
+<li><strong>Training Box — M3 Max MacBook Pro (64GB Unified Memory):</strong> Runs BF16 LoRA fine-tuning effortlessly without hitting VRAM ceilings when $R=4$ loops unroll during backpropagation.</li>
+<li><strong>Always-On Inference Server — RX 6900 XT (16GB VRAM, Ubuntu/ROCm):</strong> Hosts the quantized controller + HTTP bridge over local LAN (&lt;2 ms overhead), keeping inference completely off the Mac’s rendering GPU.</li>
+</ul>
+<h3 id="expected-latency-strata-q8-precision-short-context-8k">Expected Latency Strata (Q8 Precision, Short Context &lt;8k)</h3>
+<p>Assuming ~10–15 output tokens for a single-turn command and ~20 total output tokens across a two-turn read-then-write command (with KV prefix caching between turns):</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">Model</th>
+<th style="text-align:left">Static Footprint (Q8)</th>
+<th style="text-align:left">Decode Speed (6900 XT / M3 Max)</th>
+<th style="text-align:left">1-Turn Latency</th>
+<th style="text-align:left">2-Turn Latency</th>
+<th style="text-align:left">Best Fit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Ouro-1.4B</strong></td>
+<td style="text-align:left">~1.5 GB</td>
+<td style="text-align:left">65–135 t/s / 50–105 t/s</td>
+<td style="text-align:left">~120–200 ms</td>
+<td style="text-align:left">~220–320 ms</td>
+<td style="text-align:left">Semi-technical visual commands, snappiest feel</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ouro-2.6B</strong></td>
+<td style="text-align:left">~2.7 GB</td>
+<td style="text-align:left">34–70 t/s / 27–55 t/s</td>
+<td style="text-align:left">~200–350 ms</td>
+<td style="text-align:left">~420–560 ms</td>
+<td style="text-align:left">Creative/idiomatic artistic direction &amp; stronger numeric edge cases</td>
+</tr>
+</tbody>
+</table>
+<p><em>(Note: Q8/FP8 is recommended over Q4 to avoid degrading sharp exit-gate thresholds and ordinal comparisons.)</em></p>
+<hr>
+</section><section id="training-and-serving-stack"><h2 id="training-and-serving-stack">6. Training &amp; Serving Stack</h2>
+<h3 id="pinned-training-stack-m3-max">Pinned Training Stack (M3 Max)</h3>
+<ul>
+<li><strong>Dependencies:</strong> PyTorch (MPS) + <code>transformers==4.54.1</code> (<strong>must pin <code>&lt;4.56.0</code></strong> for Ouro’s <code>trust_remote_code</code> recurrent hooks) + <code>peft</code> + <code>accelerate</code>.</li>
+<li><strong>Adapters &amp; Unfrozen Layers:</strong> BF16 LoRA (<code>r=16–32</code>, <code>alpha=32–64</code>) on all attention/MLP projections (<code>q/k/v/o_proj</code>, <code>gate/up/down_proj</code>), plus <code>modules_to_save</code> for <code>embed_tokens</code>, <code>lm_head</code>, and the <strong>exit-gate linear layer</strong>.</li>
+<li><strong>Looped Loss Objective:</strong> Preserve Ouro’s expected per-loop loss with KL regularization against a uniform prior $\pi$ ($\beta \approx 0.15$) so the exit gate does not collapse onto a single loop depth:
+$$\mathcal{L}(\theta, \phi) = \sum_{t=1}^{R} p_\phi(t \mid x),\mathcal{L}<em>\theta^{(t)}(x) + \beta,\text{KL}!\left(p</em>\phi(\cdot \mid x),|,\pi(\cdot)\right)$$</li>
+<li><strong>Memory &amp; Masking:</strong> Enable gradient checkpointing at every loop boundary; mask loss (<code>-100</code>) on user prompts and bridge-injected <code>&lt;OBS&gt;</code> tokens.</li>
+</ul>
+<h3 id="serving-path">Serving Path</h3>
+<ol>
+<li><strong>Prototype (Recommended First):</strong> Plain PyTorch + <code>transformers==4.54.1</code> + static KV cache + a ~100-line custom <code>LogitsProcessor</code> wrapped in FastAPI. Preserves Ouro’s adaptive early exit and avoids ROCm/vLLM build friction.</li>
+<li><strong>Production Optimization:</strong> Pin <code>vllm==0.26.0</code> (<code>--trust-remote-code</code>, Automatic Prefix Caching) on the 6900 XT ROCm box with a custom <code>LogitsProcessor</code> for live graph masking.</li>
+</ol>
+<hr>
+</section><section id="phased-implementation-plan-and-budget"><h2 id="phased-implementation-plan-and-budget">7. Phased Implementation Plan &amp; Budget</h2>
+<h3 id="summary">Budget Summary</h3>
+<ul>
+<li><strong>Hardware Spend:</strong> <strong>$0</strong> (uses existing M3 Max + RX 6900 XT).</li>
+<li><strong>API Credits:</strong> <strong>$20–$75 total</strong> (synthetic data generation + LLM-as-a-judge auditing).</li>
+<li><strong>Total Effort:</strong> <strong>~55–90 active engineering hours</strong> (~3–4 weeks part-time for a 10–20 node MVP).</li>
+</ul>
+<h3 id="go-no-go-first-weekend-milestone-10-12-hrs">Go / No-Go First Weekend Milestone (~10–12 hrs)</h3>
+<p>Before committing to the full build:</p>
+<ol>
+<li>Author a <strong>5-node vertical slice</strong> (<code>Palette</code>, <code>Blur</code>, <code>Bloom</code>, <code>Mix</code>, <code>Output</code>) in <code>ontology.yaml</code>.</li>
+<li>Build a ~200-line headless Python mock engine + basic HTTP bridge.</li>
+<li>Verify <code>ByteDance/Ouro-1.4B</code> loads under <code>transformers==4.54.1</code> with a dummy <code>LogitsProcessor</code>.</li>
+<li>Run a 20-minute overfit sanity test (500 traces, 3 epochs) confirming the looped-KL loss converges and custom tokens fire cleanly.</li>
+</ol>
+<h3 id="full-roadmap">Full Roadmap</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">Phase</th>
+<th style="text-align:left">Deliverables</th>
+<th style="text-align:left">Effort</th>
+<th style="text-align:left">Key Exit Criteria</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Phase 0: Spec &amp; Simulator</strong></td>
+<td style="text-align:left"><code>ontology.yaml</code> (Pydantic v2), token vocab compiler, DFA transition table, headless mock engine, 100 golden test commands</td>
+<td style="text-align:left">8–12 hrs</td>
+<td style="text-align:left">All protocol invariants verified in unit tests</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Phase 1: Bridge &amp; Masking</strong></td>
+<td style="text-align:left">HTTP bridge daemon, live scene symbol table, <code>&lt;V_xxx&gt;</code> float codec, dynamic <code>LogitsProcessor</code>, undo stack</td>
+<td style="text-align:left">12–20 hrs</td>
+<td style="text-align:left">Validate protocol live against engine by temporarily pointing bridge at a few-shot frontier API model for 50 real commands</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Phase 2: Synthetic Data Factory</strong></td>
+<td style="text-align:left">Automated generator emitting 10k–20k simulator-verified traces + minimal pairs + contradictions + 25% English replay</td>
+<td style="text-align:left">10–18 hrs</td>
+<td style="text-align:left">100% of generated traces execute cleanly on the mock engine; phrasing audited for variety</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Phase 3: First LoRA Run</strong></td>
+<td style="text-align:left">Semantic embedding anchoring, custom looped-KL training script, 3-epoch BF16 run on M3 Max (~1–3 hrs)</td>
+<td style="text-align:left">8–14 hrs</td>
+<td style="text-align:left">Exit-gate entropy stays healthy; &gt;90% pass rate on golden eval suite</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Phase 4: Iteration &amp; Deployment</strong></td>
+<td style="text-align:left">Error analysis on negations/coupled knobs, 2–3 data/train cycles, Q8 quantization, deploy on 6900 XT Ubuntu box</td>
+<td style="text-align:left">15–25 hrs</td>
+<td style="text-align:left">&gt;98% valid execution on golden suite; &lt;500 ms end-to-end LAN latency</td>
+</tr>
+</tbody>
+</table>
+<hr>
+</section><section id="risks"><h2 id="risks">8. Key Risks &amp; Mitigations</h2>
+<ul>
+<li><strong>ROCm / <code>vLLM</code> Yak-Shave on RDNA2 (<code>gfx1030</code>):</strong> Do not start with vLLM. Ship and validate the full controller on plain PyTorch + <code>transformers==4.54.1</code> first; only migrate to <code>vllm==0.26.0</code> if you need extra throughput.</li>
+<li><strong>Protocol Regret Post-Training:</strong> Always test the wire protocol live in Phase 1 using a few-shot prompted frontier model before spending time generating 15k traces or running LoRA training.</li>
+<li><strong>Ontology Over-Scoping:</strong> Lock the pipeline end-to-end on 5 nodes first; expanding from 5 to 50+ nodes is mechanical once the <code>ontology.yaml</code> compiler and simulator are proven.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">Docs Home</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Visualization Engine Looped-LLM Network Controller</span>
+</nav>
+
+</article>
+
+</body>
+</html>

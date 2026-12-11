@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Risk Registry — llm-controller</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="risk-registry" data-epic="llm-controller" data-status="active">
+
+<header>
+  <h1>Risk Registry — llm-controller</h1>
+  <div class="meta"><span>From the <a href="../../references/revised-plan.html">revised plan</a>. Likelihoods are unknown until the named experiment runs.</span></div>
+</header>
+
+<section id="risks">
+  <h2>Active Risks</h2>
+  <p>The top risk is disturbing the host machine, through audio dropouts as much as dropped frames.</p>
+  <table>
+    <thead>
+      <tr><th>Risk</th><th>Likelihood</th><th>Impact</th><th>Mitigation</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Inference starves audio threads</td><td>Unknown (experiment 3, long soak test)</td><td>Audible dropouts in Rekordbox or FL Studio</td><td>Neural Engine first; capped CPU cores at reduced priority</td></tr>
+      <tr><td>Memory-bus contention drops frames</td><td>Unknown (experiments 2, 3)</td><td>Visible stutter</td><td>Paced decoding; smallest passing model</td></tr>
+      <tr><td>Neural Engine conversion fails or silently falls back</td><td>Unknown (experiment 3)</td><td>Best backend lost</td><td>Capped CPU; RX 6900 XT</td></tr>
+      <tr><td>Small dense model too weak on artistic phrasing</td><td>Unknown (experiments 4–6)</td><td>Wrong parameters chosen</td><td>Real-phrasing loop, intent line, ask, next size up, then Ouro</td></tr>
+      <tr><td>Scene changes between read and write</td><td>Unknown (bridge tests, Phase 1)</td><td>Manual edits or ramps clobbered</td><td>Version stamps and re-observation</td></tr>
+      <tr><td>Resident memory above estimate</td><td>Unknown (experiment 3)</td><td>Pressure on other apps</td><td>Explicit cache limits; measure real resident size</td></tr>
+      <tr><td>Exported model behaves differently from the trained one</td><td>Unknown (Phase 3)</td><td>Silent quality loss</td><td>Golden suite on every export</td></tr>
+      <tr><td>Synthetic data does not match real phrasing</td><td>Unknown (golden suite)</td><td>Good test scores, poor live use</td><td>Hand-written golden suite; logging loop</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="questions">
+  <h2>Open Questions</h2>
+  <table>
+    <thead>
+      <tr><th>Question</th><th>Decision Point</th><th>Likely Answer</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Is about 2.5 GB resident while on an acceptable memory ceiling?</td><td>Before experiment 3</td><td>Proposed: 2.5 GB, zero while off</td></tr>
+      <tr><td>What frame rate does the visualizer target, and what is its GPU time per frame with the full app mix?</td><td>Experiment 2</td><td>—</td></tr>
+      <tr><td>Ramp duration units: seconds, beats or bars? Can ramps sync to the DJ software's tempo?</td><td>Phase 1</td><td>—</td></tr>
+      <tr><td>How does the visualizer's UI expose the selected node to the bridge?</td><td>Phase 1</td><td>—</td></tr>
+      <tr><td>Is voice input wanted, and which speech-to-text model? Would it share the Neural Engine?</td><td>Before experiment 3</td><td>—</td></tr>
+      <tr><td>Colour parameters: per channel, or one colour parameter with sub-values?</td><td>Before experiment 1</td><td>—</td></tr>
+      <tr><td>Does the chosen base model's licence allow this use?</td><td>Gate B</td><td>—</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="tech-debt">
+  <h2>Known Technical Debt</h2>
+  <ul>
+    <li>None yet. Draft experiment code is parked on the <code>parked/experiments</code> branch, unreviewed, until its sprints are planned.</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="epic-overview.html">llm-controller</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Risk Registry</span>
+</nav>
+
+</article>
+
+</body>
+</html>

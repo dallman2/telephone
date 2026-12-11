@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Overview: llm-controller</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-overview" data-epic="llm-controller" data-status="planned">
+
+<header>
+  <h1>Epic Overview: llm-controller</h1>
+  <div class="meta">
+    <span>Plan: <a href="../../references/revised-plan.html">revised plan</a> (supersedes the <a href="../../references/original-plan.html">original blueprint</a>)</span>
+    <span><a href="risk-registry.html">Risk registry</a></span>
+  </div>
+</header>
+
+<section id="vision">
+  <h2>Epic Vision</h2>
+  <p>A small dense language model, loaded only while the feature is on, turns English commands into
+  validated changes to the node-based visualizer, through its HTTP API, in about 3 s. It is a guest on
+  a busy Mac: it uses as little memory, memory-bus traffic and CPU/GPU time as possible, because the
+  visualizer, DJ and audio software and everyday apps keep running alongside it.</p>
+  <p>When goals conflict, the higher one wins:</p>
+  <ol>
+    <li><strong>Never disturb the host.</strong> No dropped visualizer frames, no audio dropouts in
+    Rekordbox or FL Studio, no noticeable slowdown in other apps.</li>
+    <li><strong>Real natural-language understanding.</strong> Oblique, artistic and relative phrasing
+    works. Ambiguous requests get a clarifying question, not a guess.</li>
+    <li><strong>Minimal resource use.</strong> The least memory, bus traffic and compute that still meets
+    goal 2. Loads and unloads cleanly on a toggle. Parameters are not scaled up unless needed.</li>
+    <li><strong>About 3 s or less to action.</strong> Faster is welcome but not worth extra resources.</li>
+  </ol>
+  <p><strong>Hardware.</strong> The M3 Max MacBook Pro (64 GB) is the required target: a design that
+  fails there fails. With the visualizer, Rekordbox or FL Studio, Chrome and VS Code running, the
+  controller has roughly 10 GB of free memory at most. Running on the RX 6900 XT (16 GB) is a
+  nice-to-have, so backend-specific code stays behind one interface. Smaller Macs are not a goal.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Feature</th></tr></thead>
+      <tbody>
+        <tr><td>P0</td><td>Derisking experiments 1–6 from the revised plan, cheapest and most decisive first</td></tr>
+        <tr><td>P1</td><td>Controller bridge: scene graph, grammar-constrained decoding, value scaling, version stamps, undo, command queue, status display, on/off toggle</td></tr>
+        <tr><td>P2</td><td>Fine-tuned dense model: the smallest size that passes the hand-written golden suite</td></tr>
+        <tr><td>P3</td><td>Data factory: ontology-driven synthetic traces plus the real-phrasing loop</td></tr>
+        <tr><td>P4</td><td>Integration with the real visualizer and shipping on the Mac</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope (Deferred)</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Feature</th><th>Rationale</th></tr></thead>
+      <tbody>
+        <tr><td>D0</td><td>Smaller Macs</td><td>Not a goal</td></tr>
+        <tr><td>D1</td><td>Per-frame control by the model</td><td>Bridge-side ramps handle motion</td></tr>
+        <tr><td>D2</td><td>Long session memory in the model's context</td><td>The bridge's scene graph holds state</td></tr>
+        <tr><td>D3</td><td>Ouro (looped model)</td><td>Tested only if dense models miss the language bar within the memory ceiling (experiment 6)</td></tr>
+        <tr><td>D4</td><td>Cooperative GPU frame-slack scheduling</td><td>Last resort, only if the Neural Engine and capped CPU both fail</td></tr>
+        <tr><td>D5</td><td>Voice input</td><td>Optional; budgeted separately (open question)</td></tr>
+      </tbody>
+    </table>
+  </section>
+</section>
+
+<section id="phase-structure">
+  <h2>Phase Structure</h2>
+  <p>From the revised plan's roadmap: five phases and two decision gates. Sprints are planned one at a
+  time, with the user, before any work on them starts.</p>
+  <table>
+    <thead>
+      <tr><th>Phase</th><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Phase 0</td><td>—</td><td>Derisk: experiments 1–5 (6 only if 5 fails)</td><td data-status="planned">Planned</td><td>—</td></tr>
+      <tr><td>Gate A</td><td>—</td><td>Coexists with the host (no dropped frames or audio dropouts, ≤3 s, in budget); language over 90% correct</td><td data-status="planned">Planned</td><td>Phase 0</td></tr>
+      <tr><td>Phase 1</td><td>—</td><td>Bridge and UX</td><td data-status="planned">Planned</td><td>Gate A</td></tr>
+      <tr><td>Phase 2</td><td>—</td><td>First fine-tune</td><td data-status="planned">Planned</td><td>Phase 1</td></tr>
+      <tr><td>Gate B</td><td>—</td><td>Smallest passing dense model chosen, or Ouro tested</td><td data-status="planned">Planned</td><td>Phase 2</td></tr>
+      <tr><td>Phase 3</td><td>—</td><td>Scale the data</td><td data-status="planned">Planned</td><td>Gate B</td></tr>
+      <tr><td>Phase 4</td><td>—</td><td>Integrate and ship</td><td data-status="planned">Planned</td><td>Phase 3</td></tr>
+    </tbody>
+  </table>
+  <p>If Gate A fails on coexistence, the RX 6900 XT over LAN is tried before any GPU scheduling work on
+  the Mac.</p>
+</section>
+
+<section id="architecture">
+  <h2>Architecture</h2>
+  <p>The model interprets English; the bridge enforces validity and owns state; the status display
+  keeps the user informed; the visualizer keeps the GPU. Inference runs on the Neural Engine or a few
+  capped CPU cores behind one backend interface (load, prefill, next-token logits, unload). The model
+  writes a plain-text command language, constrained by a grammar built from the live scene graph.
+  Details are in the <a href="../../references/revised-plan.html">revised plan</a>.</p>
+</section>
+
+<section id="conventions">
+  <h2>Conventions</h2>
+  <ol>
+    <li>Plan each sprint, including each experiment's build, pass bar and cost (API spend, load on the
+    machine), in its sprint page and agree it with the user before starting.</li>
+    <li>Judge options in priority order: host coexistence, then language quality, then resource use,
+    then latency.</li>
+    <li>Golden-suite commands are written by the user, in their own phrasing; never generated.</li>
+  </ol>
+</section>
+
+<section id="acceptance">
+  <h2>Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"> With the full app mix running on the M3 Max: no dropped frames and no audio dropouts over a long session</li>
+    <li><input type="checkbox"> The golden suite passes at an in-budget model size</li>
+    <li><input type="checkbox"> About 3 s or less from command to state change</li>
+    <li><input type="checkbox"> Zero resident memory while off; within the agreed ceiling while on</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">Docs Home</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">llm-controller</span>
+</nav>
+
+</article>
+
+</body>
+</html>
